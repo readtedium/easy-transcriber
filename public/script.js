@@ -788,7 +788,7 @@ let liveText = "", liveRecordingStart = null, liveChunks = [], sysChunks = [], v
 let liveUtterances = [];
 let stopMeter = null;
 let videoRecorder = null;
-let micTranscribeRecorder = null, sysTranscribeRecorder = null;
+let micTranscribeRecorder = null, sysTranscribeRecorder = null, mixCtx = null;
 
 $("record-btn").addEventListener("click", () => isRecording ? stopLive() : startLive());
 
@@ -888,7 +888,13 @@ async function startLive() {
     const statusMap = { mic: "Recording…", sys: "Recording system audio…", both: "Recording mic + system…" };
     $("live-status").textContent = statusMap[audioSource] || "Recording…";
     if (dual) {
-      const combinedStream = new MediaStream([...micStream.getAudioTracks(), ...sysStream.getAudioTracks()]);
+      // MediaRecorder only records the first audio track of a multi-track stream,
+      // so mix mic + system into one track via Web Audio.
+      mixCtx = new AudioContext();
+      const mixDest = mixCtx.createMediaStreamDestination();
+      mixCtx.createMediaStreamSource(micStream).connect(mixDest);
+      mixCtx.createMediaStreamSource(sysStream).connect(mixDest);
+      const combinedStream = mixDest.stream;
       mediaRecorder = makeRecorder(combinedStream, chunk => {
         liveChunks.push(chunk);
       });
@@ -1000,6 +1006,7 @@ function stopLive() {
       });
   }
 
+  setTimeout(() => { mixCtx?.close(); mixCtx = null; }, 500);
   liveText = "";
   liveChunks = [];
   sysChunks = [];
